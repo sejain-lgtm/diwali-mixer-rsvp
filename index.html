@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RSVP: YJP Diwali Mixer, Chicago</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <header class="hero">
+      <div class="diya" aria-hidden="true">🪔</div>
+      <h1>YJP Diwali Mixer</h1>
+      <p class="sub">Chicago · Friday, November 6</p>
+    </header>
+
+    <form id="rsvp" class="card" novalidate>
+      <label for="name">Name</label>
+      <input id="name" name="name" type="text" autocomplete="name" maxlength="120" required>
+
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required>
+      <p class="hint">We'll only use this to send event details.</p>
+
+      <fieldset>
+        <legend>Dietary needs</legend>
+        <div class="choices">
+          <label><input type="radio" name="dietary" value="Jain" required> Jain</label>
+          <label><input type="radio" name="dietary" value="Vegetarian"> Vegetarian</label>
+          <label><input type="radio" name="dietary" value="Vegan"> Vegan</label>
+        </div>
+      </fieldset>
+
+      <!-- Honeypot: hidden from people, often filled by bots. -->
+      <div class="hp" aria-hidden="true">
+        <label for="website">Website</label>
+        <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+      </div>
+
+      <button type="submit" id="submit">RSVP</button>
+      <div id="msg" class="msg" role="status" aria-live="polite"></div>
+    </form>
+
+    <p class="foot"><a href="organizer.html">Organizer sign-in</a></p>
+  </main>
+
+  <script type="module">
+    import { supabase } from "./supabase.js";
+
+    const form = document.getElementById("rsvp");
+    const msg = document.getElementById("msg");
+    const btn = document.getElementById("submit");
+
+    function show(text, kind) {
+      msg.textContent = text;
+      msg.className = "msg " + kind;
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const data = new FormData(form);
+      if (data.get("website")) return; // bot
+
+      const name = String(data.get("name") || "").trim();
+      const email = String(data.get("email") || "").trim().toLowerCase();
+      const dietary = data.get("dietary");
+
+      if (!name) return show("Please enter your name.", "err");
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return show("Please enter a valid email.", "err");
+      if (!dietary) return show("Please pick a dietary option.", "err");
+
+      btn.disabled = true;
+      btn.textContent = "Saving…";
+      const { error } = await supabase.from("rsvps").insert({ name, email, dietary });
+      btn.disabled = false;
+      btn.textContent = "RSVP";
+
+      if (!error) {
+        form.reset();
+        return show(`You're on the list, ${name}! See you on November 6.`, "ok");
+      }
+      if (error.code === "23505") return show("This email has already RSVP'd. See you there!", "ok");
+      show("Something went wrong. Please try again in a minute.", "err");
+      console.error(error);
+    });
+  </script>
+</body>
+</html>

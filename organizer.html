@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Organizer view: YJP Diwali Mixer</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="wide">
+    <header class="hero">
+      <h1>Organizer view</h1>
+      <p class="sub">YJP Diwali Mixer · Chicago · November 6</p>
+    </header>
+
+    <form id="login" class="card" hidden>
+      <label for="email">Organizer email</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button type="submit" id="login-btn">Sign in</button>
+      <div id="login-msg" class="msg" role="status" aria-live="polite"></div>
+    </form>
+
+    <section id="dash" class="card" hidden>
+      <div class="toolbar">
+        <strong id="who"></strong>
+        <div class="actions">
+          <button class="secondary" id="refresh" type="button">Refresh</button>
+          <button class="secondary" id="csv" type="button">Download CSV</button>
+          <button class="secondary" id="logout" type="button">Sign out</button>
+        </div>
+      </div>
+      <div class="stats" id="stats"></div>
+      <table>
+        <thead><tr><th>Name</th><th>Email</th><th>Dietary</th><th>RSVP'd</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" class="hint" hidden>No RSVPs yet.</p>
+    </section>
+
+    <p class="foot"><a href="index.html">Back to RSVP form</a></p>
+  </main>
+
+  <script type="module">
+    import { supabase } from "./supabase.js";
+
+    const $ = (id) => document.getElementById(id);
+    let rsvps = [];
+
+    async function render() {
+      const { data: { session } } = await supabase.auth.getSession();
+      $("login").hidden = !!session;
+      $("dash").hidden = !session;
+      if (session) {
+        $("who").textContent = session.user.email;
+        await load();
+      }
+    }
+
+    async function load() {
+      const { data, error } = await supabase
+        .from("rsvps")
+        .select("name, email, dietary, created_at")
+        .order("created_at", { ascending: true });
+      if (error) { console.error(error); return; }
+      rsvps = data;
+
+      const tbody = $("rows");
+      tbody.replaceChildren(...rsvps.map((r) => {
+        const tr = document.createElement("tr");
+        for (const v of [r.name, r.email, r.dietary, new Date(r.created_at).toLocaleString()]) {
+          const td = document.createElement("td");
+          td.textContent = v; // textContent, never innerHTML: names are user input
+          tr.append(td);
+        }
+        return tr;
+      }));
+      $("empty").hidden = rsvps.length > 0;
+
+      const counts = { Total: rsvps.length, Jain: 0, Vegetarian: 0, Vegan: 0 };
+      rsvps.forEach((r) => counts[r.dietary]++);
+      $("stats").replaceChildren(...Object.entries(counts).map(([k, v]) => {
+        const d = document.createElement("div");
+        d.className = "stat";
+        d.innerHTML = `<b>${v}</b>${k}`;
+        return d;
+      }));
+    }
+
+    // Quote every cell, and neutralize spreadsheet formulas (=, +, -, @)
+    // so a malicious name can't run when the CSV is opened in Excel.
+    function csvCell(v) {
+      let s = String(v ?? "");
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+
+    $("csv").addEventListener("click", () => {
+      const header = ["Name", "Email", "Dietary", "RSVP time (UTC)"];
+      const lines = [header, ...rsvps.map((r) => [r.name, r.email, r.dietary, r.created_at])]
+        .map((row) => row.map(csvCell).join(","));
+      const blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "diwali-mixer-rsvps.csv";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    $("login").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("login-btn").disabled = true;
+      const { error } = await supabase.auth.signInWithPassword({
+        email: $("email").value.trim(),
+        password: $("password").value,
+      });
+      $("login-btn").disabled = false;
+      if (error) {
+        $("login-msg").textContent = "Wrong email or password.";
+        $("login-msg").className = "msg err";
+        return;
+      }
+      $("login-msg").className = "msg";
+      render();
+    });
+
+    $("refresh").addEventListener("click", load);
+    $("logout").addEventListener("click", async () => { await supabase.auth.signOut(); render(); });
+
+    render();
+  </script>
+</body>
+</html>
